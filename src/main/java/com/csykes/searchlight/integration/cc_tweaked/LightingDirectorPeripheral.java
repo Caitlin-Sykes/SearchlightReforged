@@ -205,6 +205,39 @@ public class LightingDirectorPeripheral implements IPeripheral {
                 be.setChanged();
             }
 
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                if (options.containsKey("target") && options.get("target") instanceof Map<?, ?> targetMap) {
+                    if (targetMap.containsKey("x") && targetMap.containsKey("y") && targetMap.containsKey("z")) {
+                        try {
+                            double tx = Double.parseDouble(targetMap.get("x").toString());
+                            double ty = Double.parseDouble(targetMap.get("y").toString());
+                            double tz = Double.parseDouble(targetMap.get("z").toString());
+                            searchlight.setTarget(tx, ty, tz);
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+                if (options.containsKey("pitch") && options.containsKey("yaw")) {
+                    try {
+                        double pitch = Double.parseDouble(options.get("pitch").toString());
+                        double yaw = Double.parseDouble(options.get("yaw").toString());
+                        searchlight.setAngle(pitch, yaw);
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                if (options.containsKey("direction") && options.get("direction") instanceof Map<?, ?> dirMap) {
+                    if (dirMap.containsKey("dx") && dirMap.containsKey("dy") && dirMap.containsKey("dz")) {
+                        try {
+                            double dx = Double.parseDouble(dirMap.get("dx").toString());
+                            double dy = Double.parseDouble(dirMap.get("dy").toString());
+                            double dz = Double.parseDouble(dirMap.get("dz").toString());
+                            searchlight.setBeamDirection(new net.minecraft.world.phys.Vec3(dx, dy, dz));
+                        } catch (NumberFormatException ignored) {
+                        }
+                    }
+                }
+            }
+
             world.sendBlockUpdated(pos, updatedState, updatedState, 3);
             world.getLightEngine().checkBlock(pos);
             if (be instanceof SearchlightBlockEntity searchlight && searchlight.getLightSourcePos() != null) {
@@ -908,6 +941,188 @@ public class LightingDirectorPeripheral implements IPeripheral {
             }
         }
         return false;
+    }
+
+    /**
+     * Aims a linked searchlight beam directly at the specified world block coordinates.
+     *
+     * ```lua
+     * local director = peripheral.find("lighting_director")
+     * director.setLightTarget("spotlight_1", 120, 64, -200)
+     * ```
+     *
+     * @param key The 1-based link index (integer) or assigned address (string) of the target searchlight.
+     * @param x Target world X coordinate.
+     * @param y Target world Y coordinate.
+     * @param z Target world Z coordinate.
+     * @return {@code true} if any matching searchlight target was updated, {@code false} otherwise.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setLightTarget(Object key, double x, double y, double z) {
+        Level world = tile.getLevel();
+        if (world == null) return false;
+        List<BlockPos> positions = resolvePositions(key);
+        boolean any = false;
+        for (BlockPos pos : positions) {
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                if (searchlight.setTarget(x, y, z)) {
+                    any = true;
+                }
+            }
+        }
+        return any;
+    }
+
+    /**
+     * Gets the target coordinates of a linked searchlight.
+     *
+     * ```lua
+     * local director = peripheral.find("lighting_director")
+     * local target = director.getLightTarget("spotlight_1")
+     * print(string.format("Target: x=%.1f, y=%.1f, z=%.1f", target.x, target.y, target.z))
+     * ```
+     *
+     * @param key The 1-based link index (integer) or assigned address (string) of the target searchlight.
+     * @return A table with {@code x}, {@code y}, {@code z} properties, or empty table if not found.
+     */
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getLightTarget(Object key) {
+        Map<String, Object> result = new HashMap<>();
+        Level world = tile.getLevel();
+        if (world == null) return result;
+        List<BlockPos> positions = resolvePositions(key);
+        if (!positions.isEmpty()) {
+            BlockEntity be = world.getBlockEntity(positions.get(0));
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                BlockPos targetPos = searchlight.getLightSourcePos();
+                if (targetPos != null) {
+                    result.put("x", targetPos.getX() + 0.5);
+                    result.put("y", targetPos.getY() + 0.5);
+                    result.put("z", targetPos.getZ() + 0.5);
+                }
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Sets the pitch and yaw angles in degrees for a linked searchlight.
+     *
+     * ```lua
+     * local director = peripheral.find("lighting_director")
+     * director.setLightAngle("spotlight_1", -20, 180)
+     * ```
+     *
+     * @param key The 1-based link index (integer) or assigned address (string) of the target searchlight.
+     * @param pitch Pitch angle in degrees (-90 to 90).
+     * @param yaw Yaw rotation angle in degrees (0 to 360).
+     * @return {@code true} if any matching searchlight angle was updated, {@code false} otherwise.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setLightAngle(Object key, double pitch, double yaw) {
+        Level world = tile.getLevel();
+        if (world == null) return false;
+        List<BlockPos> positions = resolvePositions(key);
+        boolean any = false;
+        for (BlockPos pos : positions) {
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                if (searchlight.setAngle(pitch, yaw)) {
+                    any = true;
+                }
+            }
+        }
+        return any;
+    }
+
+    /**
+     * Gets the pitch and yaw angles in degrees of a linked searchlight.
+     *
+     * ```lua
+     * local director = peripheral.find("lighting_director")
+     * local angle = director.getLightAngle("spotlight_1")
+     * print(string.format("Angle: pitch=%.1f, yaw=%.1f", angle.pitch, angle.yaw))
+     * ```
+     *
+     * @param key The 1-based link index (integer) or assigned address (string) of the target searchlight.
+     * @return A table with {@code pitch} and {@code yaw} properties, or empty table if not found.
+     */
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getLightAngle(Object key) {
+        Map<String, Object> result = new HashMap<>();
+        Level world = tile.getLevel();
+        if (world == null) return result;
+        List<BlockPos> positions = resolvePositions(key);
+        if (!positions.isEmpty()) {
+            BlockEntity be = world.getBlockEntity(positions.get(0));
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                result.put("pitch", searchlight.getPitch());
+                result.put("yaw", searchlight.getYaw());
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Sets the 3D direction vector for a linked searchlight beam.
+     *
+     * ```lua
+     * local director = peripheral.find("lighting_director")
+     * director.setLightDirection("spotlight_1", 0.5, 0.0, 1.0)
+     * ```
+     *
+     * @param key The 1-based link index (integer) or assigned address (string) of the target searchlight.
+     * @param dx Direction vector X component.
+     * @param dy Direction vector Y component.
+     * @param dz Direction vector Z component.
+     * @return {@code true} if any matching searchlight direction was updated, {@code false} otherwise.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setLightDirection(Object key, double dx, double dy, double dz) {
+        Level world = tile.getLevel();
+        if (world == null) return false;
+        List<BlockPos> positions = resolvePositions(key);
+        boolean any = false;
+        for (BlockPos pos : positions) {
+            BlockEntity be = world.getBlockEntity(pos);
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                if (searchlight.setBeamDirection(new net.minecraft.world.phys.Vec3(dx, dy, dz))) {
+                    any = true;
+                }
+            }
+        }
+        return any;
+    }
+
+    /**
+     * Gets the 3D direction vector of a linked searchlight beam.
+     *
+     * ```lua
+     * local director = peripheral.find("lighting_director")
+     * local dir = director.getLightDirection("spotlight_1")
+     * print(string.format("Direction: dx=%.2f, dy=%.2f, dz=%.2f", dir.dx, dir.dy, dir.dz))
+     * ```
+     *
+     * @param key The 1-based link index (integer) or assigned address (string) of the target searchlight.
+     * @return A table with {@code dx}, {@code dy}, {@code dz} properties, or empty table if not found.
+     */
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getLightDirection(Object key) {
+        Map<String, Object> result = new HashMap<>();
+        Level world = tile.getLevel();
+        if (world == null) return result;
+        List<BlockPos> positions = resolvePositions(key);
+        if (!positions.isEmpty()) {
+            BlockEntity be = world.getBlockEntity(positions.get(0));
+            if (be instanceof SearchlightBlockEntity searchlight) {
+                net.minecraft.world.phys.Vec3 dir = searchlight.getBeamDirection();
+                result.put("dx", dir.x);
+                result.put("dy", dir.y);
+                result.put("dz", dir.z);
+            }
+        }
+        return result;
     }
 
     /**

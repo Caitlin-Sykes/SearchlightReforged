@@ -159,6 +159,12 @@ public class RecipeSanityGameTest {
                 throw new GameTestAssertException("Missing recipe for lighting linker card");
             }
         }
+        if (Searchlight.LIGHTING_CONFIGURATOR != null) {
+            Item item = Searchlight.LIGHTING_CONFIGURATOR.get();
+            if (!craftableItems.contains(item)) {
+                throw new GameTestAssertException("Missing recipe for lighting configurator");
+            }
+        }
 
         context.execute();
     }

@@ -1,0 +1,27 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "redstone",
+  "pattern": [
+    "XRX",
+    "XZX",
+    "GGG"
+  ],
+  "key": {
+    "X": {
+      "tag": "c:ingots/iron"
+    },
+    "G": {
+      "tag": "c:ingots/gold"
+    },
+    "Z": {
+      "item": "minecraft:redstone"
+    },
+    "R": {
+      "item": "minecraft:glowstone_dust"
+    }
+  },
+  "result": {
+    "id": "searchlight:lighting_configurator",
+    "count": 1
+  }
+}
