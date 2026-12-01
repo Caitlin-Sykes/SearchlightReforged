@@ -27,11 +27,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.StateDefinition;
-import net.minecraft.world.level.block.state.properties.AttachFace;
-import net.minecraft.world.level.block.state.properties.BlockStateProperties;
-import net.minecraft.world.level.block.state.properties.BooleanProperty;
-import net.minecraft.world.level.block.state.properties.EnumProperty;
-import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.block.state.properties.*;
 import net.minecraft.world.phys.BlockHitResult;
 import net.neoforged.fml.ModList;
 import org.jetbrains.annotations.NotNull;
@@ -40,9 +36,7 @@ import org.jetbrains.annotations.Nullable;
 import java.util.List;
 
 public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirectionalBlock {
-    public static final EnumProperty<BrightnessStage> BRIGHTNESS = EnumProperty.create("brightness", BrightnessStage.class);
     public static final BooleanProperty LIT = BlockStateProperties.LIT;
-    public static final EnumProperty<LightRequest> LIGHT_REQUEST = EnumProperty.create("light_request", LightRequest.class);
     public static final EnumProperty<LightRodConnection> CONNECTION = EnumProperty.create("connection", LightRodConnection.class);
     public static final EnumProperty<CornerLightStage> CORNER = EnumProperty.create("corner", CornerLightStage.class);
     public static final EnumProperty<DyeColor> COLOR = EnumProperty.create("color", DyeColor.class);
@@ -104,7 +98,7 @@ public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirection
         }
 
         Direction.Axis axis = state.hasProperty(BlockStateProperties.AXIS) ? state.getValue(BlockStateProperties.AXIS) : Direction.Axis.Y;
-        
+
         Direction positiveDir;
         Direction negativeDir;
         if (axis == Direction.Axis.X) {
@@ -176,11 +170,11 @@ public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirection
 
     public void updateLitState(Level world, BlockPos pos, BlockState state) {
         if (world.isClientSide) return;
-        
+
         List<BlockPos> connected = getConnectedLights(world, pos, state);
         boolean isPoweredNow = false;
         LightRequest requested = LightRequest.RELEASE;
-        
+
         for (BlockPos p : connected) {
             isPoweredNow |= world.hasNeighborSignal(p);
             BlockEntity be = world.getBlockEntity(p);
@@ -188,7 +182,7 @@ public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirection
                 requested = light.getLightRequest();
             }
         }
-        
+
         boolean shouldBeLit = !isPoweredNow;
         if (requested != LightRequest.RELEASE) {
             shouldBeLit = requested == LightRequest.ON;
@@ -258,9 +252,6 @@ public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirection
                 } else {
                     world.setBlockAndUpdate(pos, state.setValue(SearchlightBlock.COLOR, dyeColor));
                 }
-                if (!player.getAbilities().instabuild) {
-                    stack.shrink(1);
-                }
                 world.playSound(null, pos, SoundEvents.DYE_USE, SoundSource.BLOCKS, 1.0f, 1.0f);
                 return ItemInteractionResult.sidedSuccess(world.isClientSide);
             }
@@ -304,9 +295,6 @@ public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirection
                     }
                 }
 
-                if (!player.getAbilities().instabuild) {
-                    stack.shrink(1);
-                }
                 world.playSound(null, pos, SoundEvents.DYE_USE, SoundSource.BLOCKS, 1.0f, 1.0f);
                 return ItemInteractionResult.sidedSuccess(world.isClientSide);
             }
@@ -360,9 +348,6 @@ public abstract class AbstractLightBlock extends FaceAttachedHorizontalDirection
                         }
                     }
 
-                    if (!player.getAbilities().instabuild) {
-                        stack.shrink(1);
-                    }
                     return ItemInteractionResult.sidedSuccess(world.isClientSide);
                 }
             }

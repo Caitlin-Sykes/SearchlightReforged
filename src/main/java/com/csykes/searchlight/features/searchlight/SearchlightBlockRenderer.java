@@ -81,7 +81,7 @@ public class SearchlightBlockRenderer implements BlockEntityRenderer<Searchlight
     public void render(SearchlightBlockEntity blockEntity, float partialTick, PoseStack poseStack, MultiBufferSource bufferSource, int packedLight, int packedOverlay) {
         BlockState state = blockEntity.getBlockState();
         Vec3 pivot = getModelPivot(blockEntity);
-        Vec3 direction = blockEntity.getBeamDirection();
+        Vec3 direction = blockEntity.getRenderBeamDirection();
         VertexConsumer vertexConsumer = bufferSource.getBuffer(RenderType.entityCutoutNoCull(SEARCHLIGHT_BODY_TEXTURE));
 
         boolean isOnWall = state.getValue(FaceAttachedHorizontalDirectionalBlock.FACE) == AttachFace.WALL;

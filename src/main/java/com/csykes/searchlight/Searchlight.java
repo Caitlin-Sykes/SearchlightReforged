@@ -6,6 +6,7 @@ import com.csykes.searchlight.features.colour_lamp.ColourLampBlock;
 import com.csykes.searchlight.features.colour_lamp_slab.ColourLampSlabBlock;
 import com.csykes.searchlight.features.corner_light.CornerLightBlock;
 import com.csykes.searchlight.features.edge_light.EdgeLightBlock;
+import com.csykes.searchlight.features.lighting_director.LightingConfiguratorItem;
 import com.csykes.searchlight.features.lighting_director.LightingDirectorBlock;
 import com.csykes.searchlight.features.lighting_director.LightingDirectorBlockEntity;
 import com.csykes.searchlight.features.lighting_director.LightingLinkerCardItem;
@@ -17,14 +18,10 @@ import com.csykes.searchlight.features.wall_light.WallLightBlock;
 import com.csykes.searchlight.features.wall_light.WallLightBlockEntity;
 import com.csykes.searchlight.integration.cc_tweaked.CCIntegration;
 import com.csykes.searchlight.integration.dyenamics.DyenamicsIntegration;
-import com.csykes.searchlight.network.SetLightAddressPayload;
-import com.csykes.searchlight.network.UnlinkDirectorLightPayload;
+import com.csykes.searchlight.network.*;
 import com.csykes.searchlight.recipe.LampBrightnessRecipe;
 import com.csykes.searchlight.utils.SearchlightUtil;
-import com.csykes.searchlight.utils.lighting.AbstractLightBlock;
-import com.csykes.searchlight.utils.lighting.AddressableLight;
-import com.csykes.searchlight.utils.lighting.BrightnessStage;
-import com.csykes.searchlight.utils.lighting.LightMode;
+import com.csykes.searchlight.utils.lighting.*;
 import com.mojang.logging.LogUtils;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
@@ -45,6 +42,7 @@ import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.AttachFace;
 import net.minecraft.world.level.material.MapColor;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModList;
@@ -129,6 +127,7 @@ public class Searchlight {
                 .lightLevel((state) -> state.hasProperty(LIT) && !state.getValue(LIT) ? 0 : 15)
                 .strength(2.0f, 4.0f)
                 .sound(STONE)
+                .requiresCorrectToolForDrops()
                 .noOcclusion();
     }
 
@@ -138,6 +137,7 @@ public class Searchlight {
                 .pushReaction(DESTROY)
                 .sound(METAL)
                 .strength(2.0f, 4.0f)
+                .requiresCorrectToolForDrops()
                 .noOcclusion();
     }
 
@@ -146,6 +146,7 @@ public class Searchlight {
                 .lightLevel((state) -> state.hasProperty(LIT) && !state.getValue(LIT) ? 0 : 15)
                 .sound(GLASS)
                 .strength(2.0f, 4.0f)
+                .requiresCorrectToolForDrops()
                 .noOcclusion();
     }
 
@@ -239,6 +240,7 @@ public class Searchlight {
             ? BLOCKS.register("lighting_director", () -> new LightingDirectorBlock(BlockBehaviour.Properties.of()
             .sound(METAL)
             .strength(3.0f)
+            .requiresCorrectToolForDrops()
             .noOcclusion()))
             : null;
 
@@ -249,6 +251,8 @@ public class Searchlight {
     public static final DeferredItem<Item> LIGHTING_LINKER_CARD = ModList.get().isLoaded("computercraft")
             ? ITEMS.register("lighting_linker_card", () -> new LightingLinkerCardItem(new Item.Properties().stacksTo(1)))
             : null;
+
+    public static final DeferredItem<Item> LIGHTING_CONFIGURATOR = ITEMS.register("lighting_configurator", () -> new LightingConfiguratorItem(new Item.Properties().stacksTo(1)));
 
     public static final DeferredBlock<Block> LIGHT_SOURCE_BLOCK = BLOCKS.register("searchlight_lightsource", () -> new SearchlightLightSourceBlock(BlockBehaviour.Properties.of()
             .mapColor(MapColor.NONE)
@@ -272,6 +276,9 @@ public class Searchlight {
                 }
                 if (LIGHTING_LINKER_CARD != null) {
                     output.accept(LIGHTING_LINKER_CARD.get());
+                }
+                if (LIGHTING_CONFIGURATOR != null) {
+                    output.accept(LIGHTING_CONFIGURATOR.get());
                 }
                 WALL_LIGHT_ITEMS.values().forEach(item -> output.accept(SearchlightUtil.createCreativeTabStack(item.get(), BrightnessStage.ULTRA)));
                 CORNER_LIGHTS_ITEMS.values().forEach(item -> output.accept(SearchlightUtil.createCreativeTabStack(item.get(), BrightnessStage.ULTRA)));
@@ -355,6 +362,81 @@ public class Searchlight {
                                 addressable.setLightMode(mode);
                                 be.setChanged();
                                 level.sendBlockUpdated(pos, be.getBlockState(), be.getBlockState(), 3);
+                            }
+                        }
+                    });
+                }
+        );
+        registrar.playToServer(
+                SetLightDirectionsPayload.TYPE,
+                SetLightDirectionsPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    context.enqueueWork(() -> {
+                        Player player = context.player();
+                        Level level = player.level();
+                        BlockPos pos = payload.pos();
+                        if (level.isLoaded(pos) && player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < 64.0) {
+                            BlockState state = level.getBlockState(pos);
+                            if (state.hasProperty(EdgeLightBlock.NORTH) && state.hasProperty(EdgeLightBlock.SOUTH)
+                                    && state.hasProperty(EdgeLightBlock.EAST) && state.hasProperty(EdgeLightBlock.WEST)) {
+                                BlockState newState = state
+                                        .setValue(EdgeLightBlock.NORTH, payload.north())
+                                        .setValue(EdgeLightBlock.SOUTH, payload.south())
+                                        .setValue(EdgeLightBlock.EAST, payload.east())
+                                        .setValue(EdgeLightBlock.WEST, payload.west());
+                                level.setBlock(pos, newState, 3);
+                                level.sendBlockUpdated(pos, state, newState, 3);
+                                level.updateNeighborsAt(pos, newState.getBlock());
+                            }
+                        }
+                    });
+                }
+        );
+        registrar.playToServer(
+                SetLightCornerPayload.TYPE,
+                SetLightCornerPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    context.enqueueWork(() -> {
+                        Player player = context.player();
+                        Level level = player.level();
+                        BlockPos pos = payload.pos();
+                        if (level.isLoaded(pos) && player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < 64.0) {
+                            BlockState state = level.getBlockState(pos);
+                            if (state.hasProperty(CornerLightBlock.CORNER)) {
+                                try {
+                                    CornerLightStage stage = CornerLightStage.valueOf(payload.corner().toUpperCase());
+                                    BlockState newState = state.setValue(CornerLightBlock.CORNER, stage);
+                                    level.setBlock(pos, newState, 3);
+                                    level.sendBlockUpdated(pos, state, newState, 3);
+                                    level.updateNeighborsAt(pos, newState.getBlock());
+                                } catch (IllegalArgumentException ignored) {
+                                }
+                            }
+                        }
+                    });
+                }
+        );
+        registrar.playToServer(
+                SetLightTopBottomPayload.TYPE,
+                SetLightTopBottomPayload.STREAM_CODEC,
+                (payload, context) -> {
+                    context.enqueueWork(() -> {
+                        Player player = context.player();
+                        Level level = player.level();
+                        BlockPos pos = payload.pos();
+                        if (level.isLoaded(pos) && player.distanceToSqr(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5) < 64.0) {
+                            BlockState state = level.getBlockState(pos);
+                            BlockState newState = state;
+                            if (state.hasProperty(EdgeLightBlock.FACE)) {
+                                newState = newState.setValue(EdgeLightBlock.FACE, payload.isTopFacing() ? AttachFace.CEILING : AttachFace.FLOOR);
+                            }
+                            if (state.hasProperty(ColourLampSlabBlock.TOP_HALF)) {
+                                newState = newState.setValue(ColourLampSlabBlock.TOP_HALF, payload.isTopFacing());
+                            }
+                            if (newState != state) {
+                                level.setBlock(pos, newState, 3);
+                                level.sendBlockUpdated(pos, state, newState, 3);
+                                level.updateNeighborsAt(pos, newState.getBlock());
                             }
                         }
                     });

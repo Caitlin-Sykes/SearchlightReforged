@@ -67,13 +67,21 @@ public class CCIntegrationTest {
             peripheral.setColor("blue");
             context.assertThat(() -> "blue".equalsIgnoreCase(peripheral.getColor()), "Expected colour to be 'blue' after setColour");
 
-            // Turn off light
+            // Turn off light with enum and boolean
             peripheral.setLit(LightRequest.OFF);
             context.assertThat(() -> !peripheral.isLit(), "Expected light to be unlit after setLit(OFF)");
 
-            // Toggle light back on
-            peripheral.setLit(LightRequest.ON);
-            context.assertThat(peripheral::isLit, "Expected light to be lit after setLit(ON)");
+            // Toggle light back on with boolean
+            peripheral.setLit(true);
+            context.assertThat(peripheral::isLit, "Expected light to be lit after setLit(true)");
+
+            // Toggle light back off with boolean
+            peripheral.setLit(false);
+            context.assertThat(() -> !peripheral.isLit(), "Expected light to be unlit after setLit(false)");
+
+            // Toggle light back on with string
+            peripheral.setLit("ON");
+            context.assertThat(peripheral::isLit, "Expected light to be lit after setLit(\"ON\")");
         });
 
         context.execute();
@@ -229,6 +237,74 @@ public class CCIntegrationTest {
             String batchBlockId = BuiltInRegistries.BLOCK.getKey(batchUpdatedState.getBlock()).toString();
             context.assertThat(() -> "searchlight:edge_light_blue".equals(batchBlockId),
                     "Expected block to be replaced with 'searchlight:edge_light_blue', but was: " + batchBlockId);
+        });
+
+        context.execute();
+    }
+
+    /**
+     * Tests programmable movement of Searchlights via ComputerCraft:
+     * setAngle, getAngle, setDirection, getDirection, setTarget, getTarget,
+     * and controlling searchlight movement remotely via LightingDirectorPeripheral.
+     */
+    @GameTest
+    public static void testSearchlightProgrammableMovement(GameTestHelper helper) {
+        TestContext context = new TestContext(helper);
+
+        BlockPos searchlightPos = new BlockPos(1, 1, 1);
+        BlockPos directorPos = new BlockPos(3, 1, 1);
+
+        BlockHandle searchlightHandle = context.placeBlock(searchlightPos, "searchlight:searchlight_white");
+        BlockHandle directorHandle = context.placeBlock(directorPos, "searchlight:lighting_director");
+
+        searchlightHandle.verifyBlockEntity(SearchlightBlockEntity.class, searchlight -> {
+            LightPeripheral lightPeripheral = new LightPeripheral(searchlight, "search_light");
+
+            // Test setAngle and getAngle
+            boolean angleSuccess = lightPeripheral.setAngle(0, 90); // horizontal facing West (-X)
+            context.assertThat(() -> angleSuccess, "Expected setAngle(0, 90) to succeed");
+
+            Map<String, Object> angle = lightPeripheral.getAngle();
+            context.assertThat(() -> angle.containsKey("pitch") && angle.containsKey("yaw"), "Expected pitch and yaw in getAngle");
+            context.assertThat(() -> Math.abs(((Number) angle.get("yaw")).doubleValue() - 90.0) < 1.0, "Expected yaw to be ~90");
+
+            // Test setDirection and getDirection
+            boolean dirSuccess = lightPeripheral.setDirection(0.0, 0.0, 1.0); // South (+Z)
+            context.assertThat(() -> dirSuccess, "Expected setDirection(0, 0, 1) to succeed");
+
+            Map<String, Object> dir = lightPeripheral.getDirection();
+            context.assertThat(() -> ((Number) dir.get("dz")).doubleValue() > 0.9, "Expected direction dz to be ~1.0");
+
+            // Test setTarget and getTarget
+            BlockPos targetPos = helper.absolutePos(new BlockPos(1, 1, 5));
+            boolean targetSuccess = lightPeripheral.setTarget(targetPos.getX() + 0.5, targetPos.getY() + 0.5, targetPos.getZ() + 0.5);
+            context.assertThat(() -> targetSuccess, "Expected setTarget to succeed");
+
+            Map<String, Object> target = lightPeripheral.getTarget();
+            context.assertThat(() -> target.containsKey("x") && target.containsKey("y") && target.containsKey("z"), "Expected target coords in getTarget");
+        });
+
+        directorHandle.verifyBlockEntity(LightingDirectorBlockEntity.class, director -> {
+            director.toggleLinkedLight(searchlightHandle.getAbsolutePos(), helper.getLevel());
+            LightingDirectorPeripheral directorPeripheral = new LightingDirectorPeripheral(director);
+
+            // Test controlling searchlight via director setLightAngle
+            boolean directorAngleSuccess = directorPeripheral.setLightAngle(1, -10, 180);
+            context.assertThat(() -> directorAngleSuccess, "Expected director setLightAngle to succeed for searchlight");
+
+            Map<String, Object> angle = directorPeripheral.getLightAngle(1);
+            context.assertThat(() -> Math.abs(((Number) angle.get("yaw")).doubleValue() - 180.0) < 1.0, "Expected yaw ~180 via director");
+
+            // Test controlling searchlight via director setLight options table
+            boolean setLightSuccess = directorPeripheral.setLight(1, Map.of(
+                    "pitch", 15.0,
+                    "yaw", 270.0,
+                    "brightness", 4
+            ));
+            context.assertThat(() -> setLightSuccess, "Expected director setLight with pitch/yaw to succeed");
+
+            Map<String, Object> updatedAngle = directorPeripheral.getLightAngle(1);
+            context.assertThat(() -> Math.abs(((Number) updatedAngle.get("yaw")).doubleValue() - 270.0) < 1.0, "Expected yaw ~270 after setLight");
         });
 
         context.execute();

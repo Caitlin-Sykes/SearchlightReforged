@@ -27,14 +27,7 @@ import net.neoforged.neoforge.registries.DeferredBlock;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Locale;
-import java.util.Map;
-import java.util.Optional;
-import java.util.Set;
+import java.util.*;
 
 /**
  * Light Block Peripheral - Allows for remote control of individual lighting blocks.
@@ -59,27 +52,75 @@ public class LightPeripheral implements IPeripheral {
         return this == other || (other instanceof LightPeripheral o && o.tile == tile);
     }
 
+    private BlockEntity getTile() {
+        Level world = tile.getLevel();
+        if (world != null) {
+            BlockEntity current = world.getBlockEntity(tile.getBlockPos());
+            if (current != null) return current;
+        }
+        return tile;
+    }
+
+    private static BrightnessStage parseBrightness(Object value) {
+        if (value instanceof Number numVal) {
+            return BrightnessStage.fromId(Math.clamp(numVal.intValue(), 0, 4));
+        }
+        if (value instanceof String strVal) {
+            try {
+                return BrightnessStage.valueOf(strVal.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                for (BrightnessStage stage : BrightnessStage.values()) {
+                    if (stage.getName().equalsIgnoreCase(strVal) || stage.name().equalsIgnoreCase(strVal)) {
+                        return stage;
+                    }
+                }
+            }
+        }
+        return BrightnessStage.MEDIUM;
+    }
+
+    private static LightRequest parseLightRequest(Object value) {
+        if (value instanceof Boolean boolVal) {
+            return boolVal ? LightRequest.ON : LightRequest.OFF;
+        }
+        if (value instanceof String strVal) {
+            try {
+                return LightRequest.valueOf(strVal.toUpperCase(Locale.ROOT));
+            } catch (IllegalArgumentException e) {
+                for (LightRequest req : LightRequest.values()) {
+                    if (req.name().equalsIgnoreCase(strVal)) {
+                        return req;
+                    }
+                }
+            }
+        }
+        if (value instanceof LightRequest lr) {
+            return lr;
+        }
+        return LightRequest.RELEASE;
+    }
+
     /**
      * Sets the brightness level of the light fixture.
      * If this block is part of a connected light fixture structure, all connected lights in the fixture
      * are updated accordingly.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * light.setBrightness(4) -- set to maximum brightness
      * ```
      *
-     * @param level The brightness level to set, clamped between 0 (very dim) and 4 (maximum brightness).
+     * @param levelArg The brightness level to set (0 to 4 or stage name e.g. "high").
      */
     @LuaFunction(mainThread = true)
-    public final void setBrightness(int level) {
+    public final void setBrightness(Object levelArg) {
         Level world = tile.getLevel();
         BlockPos pos = tile.getBlockPos();
         if (world == null) return;
 
         BlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
-        BrightnessStage stage = BrightnessStage.fromId(Math.clamp(level, 0, 4));
+        BrightnessStage stage = parseBrightness(levelArg);
 
         if (block instanceof AbstractLightBlock alb) {
             for (BlockPos connectedPos : alb.getConnectedLights(world, pos, state)) {
@@ -93,12 +134,13 @@ public class LightPeripheral implements IPeripheral {
                 }
             }
         } else {
-            if (tile instanceof AddressableLight light) {
+            BlockEntity activeTile = getTile();
+            if (activeTile instanceof AddressableLight light) {
                 light.setBrightness(stage);
-                tile.setChanged();
+                activeTile.setChanged();
                 world.sendBlockUpdated(pos, state, state, 3);
                 world.getLightEngine().checkBlock(pos);
-                if (tile instanceof SearchlightBlockEntity searchlight && searchlight.getLightSourcePos() != null) {
+                if (activeTile instanceof SearchlightBlockEntity searchlight && searchlight.getLightSourcePos() != null) {
                     world.getLightEngine().checkBlock(searchlight.getLightSourcePos());
                 }
             }
@@ -107,7 +149,7 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Gets the current brightness level of the light.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * local brightness = light.getBrightness()
@@ -118,7 +160,8 @@ public class LightPeripheral implements IPeripheral {
      */
     @LuaFunction(mainThread = true)
     public final int getBrightness() {
-        if (tile instanceof AddressableLight light) {
+        BlockEntity activeTile = getTile();
+        if (activeTile instanceof AddressableLight light) {
             return light.getBrightness().getId();
         }
         return 0;
@@ -127,22 +170,24 @@ public class LightPeripheral implements IPeripheral {
     /**
      * Sets the lit override state for this light fixture.
      * Updates the requested state on this light and all connected blocks in the fixture.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * light.setLit("ON")      -- force the light to turn on
+     * light.setLit(true)      -- force the light to turn on
      * light.setLit("OFF")     -- force the light to turn off
      * light.setLit("RELEASE") -- revert to redstone/default control
      * ```
      *
-     * @param lit The light state request: {@code ON} (force lit), {@code OFF} (force unlit), or {@code RELEASE} (revert to redstone/default control).
+     * @param litArg The light state request: boolean (true/false) or string ("ON", "OFF", "RELEASE").
      */
     @LuaFunction(mainThread = true)
-    public final void setLit(LightRequest lit) {
+    public final void setLit(Object litArg) {
         Level world = tile.getLevel();
         BlockPos pos = tile.getBlockPos();
         if (world == null) return;
 
+        LightRequest lit = parseLightRequest(litArg);
         BlockState state = world.getBlockState(pos);
         Block block = state.getBlock();
 
@@ -162,13 +207,13 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Checks whether the light block is currently emitting light.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * if light.isLit() then
-     *     print("The light is currently ON")
+     * print("The light is currently ON")
      * else
-     *     print("The light is currently OFF")
+     * print("The light is currently OFF")
      * end
      * ```
      *
@@ -176,7 +221,7 @@ public class LightPeripheral implements IPeripheral {
      */
     @LuaFunction(mainThread = true)
     public final boolean isLit() {
-        BlockState state = tile.getBlockState();
+        BlockState state = getTile().getBlockState();
         if (state.hasProperty(AbstractLightBlock.LIT)) {
             return state.getValue(AbstractLightBlock.LIT);
         }
@@ -187,12 +232,12 @@ public class LightPeripheral implements IPeripheral {
      * Changes the color of the light fixture to the specified color.
      * Depending on the fixture mode (FIXTURE vs SEPARATE), this will recolor either the entire
      * connected fixture or only this individual block while preserving addresses and settings.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * local success = light.setColor("cyan")
      * if not success then
-     *     print("Failed to change color")
+     * print("Failed to change color")
      * end
      * ```
      *
@@ -244,6 +289,9 @@ public class LightPeripheral implements IPeripheral {
                     addressable.setBrightness(oldBrightness);
                     addressable.setLightRequest(oldLightRequest);
                     addressable.setLightMode(oldLightMode);
+                    if (newBe instanceof SearchlightBlockEntity newSearchlight && oldBe instanceof SearchlightBlockEntity oldSearchlight) {
+                        newSearchlight.setBeamDirection(oldSearchlight.getBeamDirection());
+                    }
                     newBe.setChanged();
                     world.sendBlockUpdated(targetPos, ns, ns, 3);
                     world.getLightEngine().checkBlock(targetPos);
@@ -257,7 +305,7 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Gets the current color name of this light block.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * local color = light.getColor()
@@ -268,11 +316,12 @@ public class LightPeripheral implements IPeripheral {
      */
     @LuaFunction(mainThread = true)
     public final String getColor() {
-        BlockState state = tile.getBlockState();
+        BlockEntity activeTile = getTile();
+        BlockState state = activeTile.getBlockState();
         Block block = state.getBlock();
 
         if (block instanceof SearchlightBlock) {
-            if (tile instanceof SearchlightBlockEntity searchlightBe) {
+            if (activeTile instanceof SearchlightBlockEntity searchlightBe) {
                 return searchlightBe.getColor().getName();
             }
         }
@@ -554,7 +603,7 @@ public class LightPeripheral implements IPeripheral {
     /**
      * Gets the total number of addressable sub-pixels available in this fixture when in PIXEL mode.
      * For edge lights each block segment has multiple sub-pixels along each edge; rod fixtures have sub-pixels along the rod.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * local count = light.getPixelCount()
@@ -579,18 +628,18 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Retrieves information for all sub-pixels in this fixture chain when in PIXEL mode.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * local pixels = light.getPixels()
      * for _, px in ipairs(pixels) do
-     *     print(string.format("Pixel %d: color=%s, lit=%s", px.index, px.color, tostring(px.lit)))
+     * print(string.format("Pixel %d: color=%s, lit=%s", px.index, px.color, tostring(px.lit)))
      * end
      * ```
      *
      * @return A list of tables describing each pixel with properties:
-     *         {@code index} (1-based), {@code x}, {@code y}, {@code z}, optional {@code edge},
-     *         {@code sub_pixel}, {@code color}, and {@code lit}. Returns empty list if not in PIXEL mode.
+     * {@code index} (1-based), {@code x}, {@code y}, {@code z}, optional {@code edge},
+     * {@code sub_pixel}, {@code color}, and {@code lit}. Returns empty list if not in PIXEL mode.
      */
     @LuaFunction(mainThread = true)
     public final List<Map<String, Object>> getPixels() {
@@ -646,15 +695,15 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Sets the color and lit state of a single sub-pixel by index in a PIXEL-mode fixture.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * light.setPixel(1, "red", true)
      * ```
      *
      * @param pixelIndex The 1-based index of the pixel in the fixture chain.
-     * @param color The color name to apply to the pixel (e.g. "white", "blue", "red").
-     * @param litOpt Optional boolean indicating whether the pixel is lit (defaults to true if omitted).
+     * @param color      The color name to apply to the pixel (e.g. "white", "blue", "red").
+     * @param litOpt     Optional boolean indicating whether the pixel is lit (defaults to true if omitted).
      * @return {@code true} if the pixel was successfully set, {@code false} otherwise.
      */
     @LuaFunction(mainThread = true)
@@ -667,13 +716,13 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Updates multiple sub-pixels in bulk for a PIXEL-mode fixture.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * light.setPixels({
-     *     [1] = "red",
-     *     [2] = { color = "blue", lit = true },
-     *     [3] = false -- unlit
+     * [1] = "red",
+     * [2] = { color = "blue", lit = true },
+     * [3] = false -- unlit
      * })
      * ```
      *
@@ -688,15 +737,15 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Sets the color and lit state of an entire edge on an edge light block.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * light.setEdge("north", "yellow", true)
      * ```
      *
      * @param edgeName The horizontal direction of the edge ("north", "south", "east", or "west").
-     * @param color The color name to apply to the edge.
-     * @param litOpt Optional boolean indicating whether the edge is lit (defaults to true if omitted).
+     * @param color    The color name to apply to the edge.
+     * @param litOpt   Optional boolean indicating whether the edge is lit (defaults to true if omitted).
      * @return {@code true} if the edge was updated, {@code false} if invalid direction or not an edge light block.
      */
     @LuaFunction(mainThread = true)
@@ -718,7 +767,7 @@ public class LightPeripheral implements IPeripheral {
 
     /**
      * Retrieves the color and lit state of a specific edge on an edge light block.
-     *
+     * <p>
      * ```lua
      * local light = peripheral.find("light")
      * local edge = light.getEdge("north")
@@ -742,6 +791,137 @@ public class LightPeripheral implements IPeripheral {
 
         result.put("color", wbe.getEdgeLightData().getEdgeColor(dir));
         result.put("lit", wbe.getEdgeLightData().isEdgeLit(dir));
+        return result;
+    }
+
+    /**
+     * Aims the searchlight beam directly at the specified world block coordinates.
+     * <p>
+     * ```lua
+     * local light = peripheral.find("search_light")
+     * light.setTarget(100, 64, -250)
+     * ```
+     *
+     * @param x Target world X coordinate.
+     * @param y Target world Y coordinate.
+     * @param z Target world Z coordinate.
+     * @return {@code true} if target was successfully set, {@code false} if this is not a searchlight or vector is invalid.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setTarget(double x, double y, double z) {
+        if (getTile() instanceof SearchlightBlockEntity searchlight) {
+            return searchlight.setTarget(x, y, z);
+        }
+        return false;
+    }
+
+    /**
+     * Gets the current light source target position coordinates of the searchlight beam.
+     * <p>
+     * ```lua
+     * local light = peripheral.find("search_light")
+     * local target = light.getTarget()
+     * print(string.format("Target: x=%.1f, y=%.1f, z=%.1f", target.x, target.y, target.z))
+     * ```
+     *
+     * @return A table with {@code x}, {@code y}, {@code z} properties of the light source, or empty if not a searchlight / no target.
+     */
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getTarget() {
+        Map<String, Object> result = new HashMap<>();
+        if (getTile() instanceof SearchlightBlockEntity searchlight) {
+            BlockPos targetPos = searchlight.getLightSourcePos();
+            if (targetPos != null) {
+                result.put("x", targetPos.getX() + 0.5);
+                result.put("y", targetPos.getY() + 0.5);
+                result.put("z", targetPos.getZ() + 0.5);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Sets the pitch and yaw angles in degrees for the searchlight beam.
+     * <p>
+     * ```lua
+     * local light = peripheral.find("search_light")
+     * light.setAngle(-15, 180) -- aim slightly upwards towards North
+     * ```
+     *
+     * @param pitch Pitch angle in degrees (-90 straight up, 0 horizontal, 90 straight down).
+     * @param yaw   Yaw rotation angle in degrees (0 South, 90 West, 180 North, 270 East).
+     * @return {@code true} if angle was set, {@code false} if this is not a searchlight.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setAngle(double pitch, double yaw) {
+        if (getTile() instanceof SearchlightBlockEntity searchlight) {
+            return searchlight.setAngle(pitch, yaw);
+        }
+        return false;
+    }
+
+    /**
+     * Gets the current pitch and yaw angles in degrees of the searchlight beam.
+     * <p>
+     * ```lua
+     * local light = peripheral.find("search_light")
+     * local angle = light.getAngle()
+     * print(string.format("Angle: pitch=%.1f, yaw=%.1f", angle.pitch, angle.yaw))
+     * ```
+     *
+     * @return A table with {@code pitch} and {@code yaw} angles in degrees, or empty if not a searchlight.
+     */
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getAngle() {
+        Map<String, Object> result = new HashMap<>();
+        if (getTile() instanceof SearchlightBlockEntity searchlight) {
+            result.put("pitch", searchlight.getPitch());
+            result.put("yaw", searchlight.getYaw());
+        }
+        return result;
+    }
+
+    /**
+     * Sets the 3D direction vector for the searchlight beam.
+     * <p>
+     * ```lua
+     * local light = peripheral.find("search_light")
+     * light.setDirection(0.5, -0.2, 1.0)
+     * ```
+     *
+     * @param dx Direction vector X component.
+     * @param dy Direction vector Y component.
+     * @param dz Direction vector Z component.
+     * @return {@code true} if direction was set, {@code false} if this is not a searchlight or zero vector.
+     */
+    @LuaFunction(mainThread = true)
+    public final boolean setDirection(double dx, double dy, double dz) {
+        if (getTile() instanceof SearchlightBlockEntity searchlight) {
+            return searchlight.setBeamDirection(new net.minecraft.world.phys.Vec3(dx, dy, dz));
+        }
+        return false;
+    }
+
+    /**
+     * Gets the current 3D direction vector of the searchlight beam.
+     * <p>
+     * ```lua
+     * local light = peripheral.find("search_light")
+     * local dir = light.getDirection()
+     * print(string.format("Direction: dx=%.2f, dy=%.2f, dz=%.2f", dir.dx, dir.dy, dir.dz))
+     * ```
+     *
+     * @return A table with {@code dx}, {@code dy}, {@code dz} properties, or empty if not a searchlight.
+     */
+    @LuaFunction(mainThread = true)
+    public final Map<String, Object> getDirection() {
+        Map<String, Object> result = new HashMap<>();
+        if (getTile() instanceof SearchlightBlockEntity searchlight) {
+            net.minecraft.world.phys.Vec3 dir = searchlight.getBeamDirection();
+            result.put("dx", dir.x);
+            result.put("dy", dir.y);
+            result.put("dz", dir.z);
+        }
         return result;
     }
 }

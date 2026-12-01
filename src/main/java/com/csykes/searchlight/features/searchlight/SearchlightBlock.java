@@ -163,7 +163,7 @@ public class SearchlightBlock extends AbstractColoredLightBlock implements Entit
             } else {
                 direction = SearchlightUtil.directionToBeamVector(SearchlightUtil.getDirection(state));
             }
-            blockEntity.raycastAndPlaceLightSource(direction);
+            blockEntity.setBeamDirection(direction);
         });
     }
 
